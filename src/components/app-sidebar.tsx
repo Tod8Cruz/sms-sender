@@ -8,7 +8,10 @@ import { cn } from "@/lib/utils";
 
 export function AppSidebar({ isAdmin }: { isAdmin: boolean }) {
   const pathname = usePathname();
-  const items = navItems.filter((item) => !item.adminOnly || isAdmin);
+  // 관리자는 관리자 메뉴만, 일반 사용자는 일반 메뉴만 본다.
+  const items = navItems.filter((item) =>
+    isAdmin ? item.adminOnly : !item.adminOnly
+  );
 
   return (
     <aside className="hidden w-60 shrink-0 flex-col bg-[var(--sidebar)] text-[var(--sidebar-foreground)] md:flex">
