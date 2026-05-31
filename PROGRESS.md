@@ -10,10 +10,10 @@
 
 ## 📍 현재 상태 (Resume 지점)
 
-- **진행 마일스톤**: M0 (기획) ✅ 완료 → **M1 시작 대기**
+- **진행 마일스톤**: M1 (골격) ✅ 완료 (M1-QA 통과) → **M2 시작 대기**
 - **최근 업데이트**: 2026-05-31
-- **다음 할 일**: M1-1 (Next.js 프로젝트 초기화)부터 시작
-- **블로커/대기**: 없음 (충전 단가표·광고성 문구는 임시값으로 진행 가능)
+- **다음 할 일**: M2-1 (발신번호 등록 폼 + Vercel Blob 서류 업로드)부터 시작
+- **블로커/대기**: 없음. (배포 시 Neon `DATABASE_URL`, `BLOB_READ_WRITE_TOKEN` 필요 — 로컬은 Docker Postgres:5433 사용)
 
 > 작업 재개 시 이 4줄을 먼저 갱신할 것.
 
@@ -21,7 +21,8 @@
 
 ## 🔑 핵심 컨텍스트 (요약 — 자세한 건 PRD.md)
 
-- **스택**: Next.js(App Router, TS) + Tailwind(+shadcn/ui) + Neon(Postgres, Drizzle) + Vercel Blob + Vercel 배포
+- **스택**: Next.js 16(App Router, TS, React 19) + Tailwind v4(+shadcn 스타일 primitive) + Postgres(Drizzle, `postgres-js` 드라이버 — 로컬 Docker / 프로덕션 Neon 공용) + Vercel Blob + Vercel 배포
+  - ⚠️ Next 16: 미들웨어는 `proxy.ts`, `cookies()`는 async. 인증 가드 = `src/proxy.ts`(optimistic) + `requireUser/requireAdmin`(DAL)
 - **문자 발송**: Solapi (`/messages/v4/send-many`), 서버에서만 호출
 - **학생/반**: 외부 더미 API (`dummy-api-server`), 어댑터 계층으로 추상화. 수신번호는 학생이 아니라 **`parentPhone`(학부모)**
 - **발신번호 인증**: 사용자 서류 제출 → 관리자가 **Solapi에 수동 신청** → 승인되면 관리자가 사이트 상태 동기화. (API 자동화 X)
@@ -49,18 +50,18 @@ BLOB_READ_WRITE_TOKEN=  # Vercel Blob
 - [x] Open Questions 결정 (PRD §10)
 - [x] 진행 트래킹 파일(PROGRESS.md) 생성
 
-### M1 — 골격 (Skeleton)  ⬜ 진행 전
-- [ ] M1-1. Next.js 프로젝트 초기화 (App Router, TS, Tailwind)
-- [ ] M1-2. shadcn/ui 셋업, 공통 레이아웃(좌측 사이드바 + 메인)
-- [ ] M1-3. 사이드바 메뉴 라우트 스캐폴딩 (대시보드/학생관리/반/메세지보내기/발송내역/발신번호관리/결제)
-- [ ] M1-4. Neon 연결 + Drizzle 셋업, 마이그레이션 파이프라인
-- [ ] M1-5. DB 스키마 정의 (User, SenderNumber, SenderDocument, SenderStatusLog, CreditAccount, CreditTransaction, Message, MessageRecipient)
-- [ ] M1-6. 자체 회원가입/로그인(이메일+비번) + 세션, role(user/admin)
-- [ ] M1-7. 대시보드 기본(인증상태/잔여크레딧/최근발송/학생·반 수 카드 — 더미값)
-- [ ] M1-8. `.env.example` + README(로컬 실행법)
-- [ ] **M1-QA.** `/qa` 스킬로 QA (레이아웃/라우팅/로그인/DB연결) → 발견 버그 수정 후 통과
+### M1 — 골격 (Skeleton)  ✅ 완료
+- [x] M1-1. Next.js 프로젝트 초기화 (App Router, TS, Tailwind) — Next 16 + React 19 + Tailwind v4
+- [x] M1-2. shadcn/ui 셋업, 공통 레이아웃(좌측 사이드바 + 메인) — shadcn 스타일 primitive 직접 구성
+- [x] M1-3. 사이드바 메뉴 라우트 스캐폴딩 (대시보드/학생관리/반/메세지보내기/발송내역/발신번호관리/결제 + admin)
+- [x] M1-4. Neon 연결 + Drizzle 셋업, 마이그레이션 파이프라인 — postgres-js 드라이버(로컬/Neon 공용), `db:generate/migrate/push/studio`
+- [x] M1-5. DB 스키마 정의 (8개 테이블 전부 + enum, 마이그레이션 적용 완료)
+- [x] M1-6. 자체 회원가입/로그인(이메일+비번) + 세션, role(user/admin) — bcrypt + jose JWT 쿠키 + `proxy.ts` 가드, 첫 가입자 admin 부트스트랩
+- [x] M1-7. 대시보드 기본(인증상태/잔여크레딧/최근발송/학생·반 수 카드 — 일부 실값/일부 더미)
+- [x] M1-8. `.env.example` + README(로컬 실행법) + `docker-compose.yml`(로컬 Postgres)
+- [x] **M1-QA.** `/qa` 스킬로 QA (레이아웃/라우팅/로그인/DB연결/role 가드) → **통과** (버그 0건, `.gstack/qa-reports/qa-report-m1-2026-05-31.md`)
 
-### M2 — 발신번호 인증  ⬜
+### M2 — 발신번호 인증  ⬜  (다음)
 - [ ] M2-1. 발신번호 등록 폼 + 서류 업로드(Vercel Blob)
 - [ ] M2-2. 발신번호 상태 표시(미등록→신청중→Solapi심사중→승인완료/반려) + 재제출
 - [ ] M2-3. 관리자 라우트 `/admin` + role 가드
@@ -106,6 +107,7 @@ BLOB_READ_WRITE_TOKEN=  # Vercel Blob
 
 | 날짜 | 작업 | 메모 |
 |------|------|------|
+| 2026-05-31 | **M1 완료 + M1-QA 통과** | 골격 전체 구현. /qa 12개 체크 전부 PASS, 소스 버그 0건. 로컬 Docker Postgres(5433)에 8테이블 마이그레이션 적용. 테스트 계정 admin@example.com/teacher@example.com(pw: password123) |
 | 2026-05-31 | M0 완료, PROGRESS.md 생성 | PRD 확정, 결정사항 반영 |
 
 ---
