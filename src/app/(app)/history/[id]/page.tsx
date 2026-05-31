@@ -91,6 +91,14 @@ export default async function HistoryDetailPage({
           <CardContent className="space-y-2 text-sm">
             <Row label="발신번호" value={msg.senderNumber ?? "-"} />
             <Row label="유형" value={msg.type} />
+            <Row
+              label="발송 구분"
+              value={
+                msg.solapiGroupId?.startsWith("mock_")
+                  ? "테스트 (mock, 실발송 안 됨)"
+                  : "실발송 (Solapi)"
+              }
+            />
             <Row label="광고성" value={msg.isAd ? "예" : "아니오"} />
             <Row label="수신자" value={`${msg.recipientCount}명`} />
             <Row label="성공" value={`${msg.successCount}`} />

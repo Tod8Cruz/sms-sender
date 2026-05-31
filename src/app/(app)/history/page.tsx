@@ -46,6 +46,7 @@ export default async function HistoryPage() {
       failCount: messages.failCount,
       creditUsed: messages.creditUsed,
       createdAt: messages.createdAt,
+      solapiGroupId: messages.solapiGroupId,
       senderNumber: senderNumbers.number,
     })
     .from(messages)
@@ -94,7 +95,12 @@ export default async function HistoryPage() {
                       {r.senderNumber ?? "-"}
                     </td>
                     <td className="px-4 py-3">
-                      <Badge variant="secondary">{r.type}</Badge>
+                      <div className="flex items-center gap-1.5">
+                        <Badge variant="secondary">{r.type}</Badge>
+                        {r.solapiGroupId?.startsWith("mock_") && (
+                          <Badge variant="outline">테스트</Badge>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-3">
                       <Link

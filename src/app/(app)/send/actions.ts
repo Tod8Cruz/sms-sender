@@ -40,7 +40,12 @@ export type SendResult =
       success: number;
       fail: number;
       creditUsed: number;
-      mock: boolean;
+      /** test=mock(테스트 성공) / live=실발송. */
+      mode: "test" | "live";
+      /** live에서 Solapi 정상 응답(접수) 수신 여부 = 실발송 성공 기준. test에서는 false. */
+      responded: boolean;
+      /** responded=false(실발송 실패) 시 사유. */
+      reason?: string;
     }
   | { ok: false; error: string };
 
@@ -153,10 +158,17 @@ export async function sendMessage(input: SendInput): Promise<SendResult> {
 
   await db.insert(messageRecipients).values(rows);
 
+  // 메시지 상태 판정.
+  // - live인데 Solapi 정상 응답을 못 받음(responded=false) → 발송 실패.
+  // - 그 외엔 수신자 접수 결과로 판정(전건 실패면 failed, 그 외 sent).
+  // (test/mock도 sent로 기록하되, solapiGroupId의 'mock_' 접두로 테스트 발송임을 구분.)
+  const liveFailed = result.mode === "live" && !result.responded;
+  const status = liveFailed || success === 0 ? "failed" : "sent";
+
   await db
     .update(messages)
     .set({
-      status: fail === 0 ? "sent" : success === 0 ? "failed" : "sent",
+      status,
       successCount: success,
       failCount: fail,
       solapiGroupId: result.groupId,
@@ -171,6 +183,8 @@ export async function sendMessage(input: SendInput): Promise<SendResult> {
     success,
     fail,
     creditUsed: cost,
-    mock: result.mock,
+    mode: result.mode,
+    responded: result.responded,
+    ...(result.reason ? { reason: result.reason } : {}),
   };
 }

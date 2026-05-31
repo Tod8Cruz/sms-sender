@@ -22,9 +22,21 @@ export interface SolapiRecipient {
   text: string;
 }
 
+/** 발송 모드: test=mock(실발송 안 함), live=실제 Solapi 호출. */
+export type SendMode = "test" | "live";
+
 export interface SolapiSendResult {
+  mode: SendMode;
+  /**
+   * 성공 판정 기준. live 모드에서 Solapi가 **정상 응답(2xx + groupId)** 을
+   * 반환했는지. true 라야 "실발송 성공"으로 본다.
+   * - test(mock) 모드에서는 항상 false (실제 응답이 아니므로). 테스트 성공 여부는 mode 로 구분.
+   * - live 인데 HTTP 오류(401 등)/네트워크 오류면 false + reason.
+   */
+  responded: boolean;
   groupId: string | null;
-  mock: boolean;
+  /** responded=false 일 때의 사유(HTTP 상태/네트워크 오류 등). */
+  reason?: string;
   /** 수신번호별 접수 결과. ok=false 인 건은 호출부에서 환불/실패 처리. */
   results: { to: string; ok: boolean; messageId: string | null; reason?: string }[];
 }
@@ -68,12 +80,13 @@ export async function sendMany(params: {
   const { from, type, subject, recipients } = params;
   const stamp = Date.now();
 
-  // --- mock 모드: 실발송 조건(키 + SMS_LIVE_SEND=true)을 만족하지 않으면
-  //     실제 발송하지 않고 전부 접수 성공 처리 ---
+  // --- test(mock) 모드: 실발송 조건(키 + SMS_LIVE_SEND=true)을 만족하지 않으면
+  //     실제 발송하지 않고 전부 접수 성공으로 시뮬레이션. responded=false(실응답 아님). ---
   if (!shouldSendLive()) {
     return {
+      mode: "test",
+      responded: false,
       groupId: `mock_${stamp}`,
-      mock: true,
       results: recipients.map((r, i) => ({
         to: r.to,
         ok: true,
@@ -108,15 +121,21 @@ export async function sendMany(params: {
       failedMessageList?: { to?: string; statusMessage?: string }[];
     };
 
-    if (!res.ok) {
+    const groupId = json.groupInfo?.groupId ?? null;
+
+    // HTTP 오류이거나 groupId가 없으면 "정상 응답/접수 실패" → responded=false.
+    if (!res.ok || !groupId) {
+      const reason = !res.ok ? `Solapi 응답 오류 (HTTP ${res.status})` : "Solapi 접수 실패 (groupId 없음)";
       return {
-        groupId: null,
-        mock: false,
+        mode: "live",
+        responded: false,
+        groupId,
+        reason,
         results: recipients.map((r) => ({
           to: r.to,
           ok: false,
           messageId: null,
-          reason: `Solapi ${res.status}`,
+          reason,
         })),
       };
     }
@@ -126,28 +145,34 @@ export async function sendMany(params: {
       if (f.to) failedSet.set(normalizePhone(f.to), f.statusMessage ?? "접수 실패");
     }
 
+    // 정상 응답(2xx + groupId) 수신 → responded=true = 실발송 성공.
     return {
-      groupId: json.groupInfo?.groupId ?? null,
-      mock: false,
+      mode: "live",
+      responded: true,
+      groupId,
       results: recipients.map((r, i) => {
         const reason = failedSet.get(normalizePhone(r.to));
         return {
           to: r.to,
           ok: !reason,
-          messageId: reason ? null : `${json.groupInfo?.groupId ?? "g"}_${i}`,
+          messageId: reason ? null : `${groupId}_${i}`,
           ...(reason ? { reason } : {}),
         };
       }),
     };
   } catch (err) {
+    // 네트워크 오류 등 → Solapi 응답 자체를 못 받음 → responded=false.
+    const reason = err instanceof Error ? err.message : "네트워크 오류";
     return {
+      mode: "live",
+      responded: false,
       groupId: null,
-      mock: false,
+      reason: `Solapi 응답 없음 (${reason})`,
       results: recipients.map((r) => ({
         to: r.to,
         ok: false,
         messageId: null,
-        reason: err instanceof Error ? err.message : "네트워크 오류",
+        reason,
       })),
     };
   }

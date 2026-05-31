@@ -68,15 +68,19 @@ const cookie = `session=${token}`;
 check("세션 쿠키 발급", Boolean(token), `user=${target.email} sender=${sn.id}`);
 
 // ---- 3) dev 서버 포트 탐지 ----
+// PORT 환경변수로 강제 지정 가능. 아니면 sms-sender 앱인지 검증하며 스캔.
+// (같은 머신에 다른 Next 앱이 :3000 등에 떠 있을 수 있으므로 /login 200만으론 부족.
+//  미인증 /api/classes 가 401 Unauthorized JSON 이면 우리 앱으로 확정.)
 let base = null;
-for (const p of [3000, 3001, 3002]) {
-  const r = await tryFetch(`http://localhost:${p}/login`);
-  if (r.ok && (r.status === 200 || r.status === 307)) {
+const ports = process.env.PORT ? [Number(process.env.PORT)] : [3002, 3001, 3000, 3003];
+for (const p of ports) {
+  const probe = await tryFetch(`http://localhost:${p}/api/classes`);
+  if (probe.ok && probe.status === 401 && /Unauthorized/.test(probe.text)) {
     base = `http://localhost:${p}`;
     break;
   }
 }
-check("dev 서버 응답", Boolean(base), base ?? "not found");
+check("sms-sender dev 서버 확인", Boolean(base), base ?? "not found (sms-sender 앱이 안 떠 있음)");
 
 if (base) {
   const H = { headers: { Cookie: cookie } };

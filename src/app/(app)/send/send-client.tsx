@@ -393,23 +393,7 @@ export function SendClient({
                 {result.error}
               </p>
             )}
-            {result && result.ok && (
-              <div className="rounded bg-emerald-50 p-3 text-xs text-emerald-800">
-                <p className="font-medium">
-                  발송 완료 {result.mock ? "(테스트 모드)" : ""}
-                </p>
-                <p className="mt-1">
-                  성공 {result.success} · 실패 {result.fail} · 차감{" "}
-                  {result.creditUsed}
-                </p>
-                <Link
-                  href={`/history/${result.messageId}`}
-                  className="mt-1 inline-block underline"
-                >
-                  발송 내역 보기
-                </Link>
-              </div>
-            )}
+            {result && result.ok && <SendOutcome result={result} />}
           </CardContent>
         </Card>
       </div>
@@ -422,6 +406,71 @@ function Row({ label, value }: { label: string; value: string }) {
     <div className="flex items-center justify-between">
       <span className="text-[var(--muted-foreground,#64748b)]">{label}</span>
       <span className="font-medium">{value}</span>
+    </div>
+  );
+}
+
+// 발송 결과 표시: 테스트 성공 / 실발송 성공 / 실발송 실패 3분기.
+// 성공 기준 = Solapi 정상 응답(responded=true). mode=test 는 "테스트 성공"으로 구분.
+function SendOutcome({
+  result,
+}: {
+  result: Extract<SendResult, { ok: true }>;
+}) {
+  const detail = (
+    <>
+      <p className="mt-1">
+        성공 {result.success} · 실패 {result.fail} · 차감 {result.creditUsed}
+      </p>
+      <Link
+        href={`/history/${result.messageId}`}
+        className="mt-1 inline-block underline"
+      >
+        발송 내역 보기
+      </Link>
+    </>
+  );
+
+  // 1) 테스트(mock) 성공 — 실제 발송 안 됨
+  if (result.mode === "test") {
+    return (
+      <div className="rounded bg-sky-50 p-3 text-xs text-sky-800">
+        <p className="font-medium">🧪 테스트 성공 — 실제 발송 안 됨 (mock)</p>
+        <p className="mt-1 text-sky-700">
+          실발송하려면 SOLAPI 키 + <code>SMS_LIVE_SEND=true</code> 가 필요합니다.
+        </p>
+        {detail}
+      </div>
+    );
+  }
+
+  // 2) 실발송 실패 — Solapi 정상 응답을 받지 못함
+  if (!result.responded) {
+    return (
+      <div className="rounded bg-red-50 p-3 text-xs text-red-700">
+        <p className="font-medium">❌ 발송 실패 — Solapi 응답을 받지 못했습니다</p>
+        {result.reason && <p className="mt-1">사유: {result.reason}</p>}
+        {detail}
+      </div>
+    );
+  }
+
+  // 3) 실발송 성공 — Solapi 정상 응답(접수) 수신
+  const partial = result.fail > 0;
+  return (
+    <div
+      className={
+        partial
+          ? "rounded bg-amber-50 p-3 text-xs text-amber-800"
+          : "rounded bg-emerald-50 p-3 text-xs text-emerald-800"
+      }
+    >
+      <p className="font-medium">
+        {partial
+          ? "⚠️ 발송 완료 (일부 실패) — Solapi 접수됨"
+          : "✅ 발송 성공 — Solapi 접수 완료"}
+      </p>
+      {detail}
     </div>
   );
 }
