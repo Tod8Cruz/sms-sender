@@ -7,6 +7,7 @@ import {
   PhoneCall,
   CreditCard,
   ShieldCheck,
+  UserCog,
 } from "lucide-react";
 
 export interface NavItem {
@@ -24,5 +25,11 @@ export const navItems: NavItem[] = [
   { label: "발송 내역", href: "/history", icon: History },
   { label: "발신번호 관리", href: "/sender-numbers", icon: PhoneCall },
   { label: "결제/충전", href: "/billing", icon: CreditCard },
-  { label: "관리자", href: "/admin", icon: ShieldCheck, adminOnly: true },
+  {
+    label: "발신번호 처리",
+    href: "/admin/senders",
+    icon: ShieldCheck,
+    adminOnly: true,
+  },
+  { label: "사용자 관리", href: "/admin/users", icon: UserCog, adminOnly: true },
 ];

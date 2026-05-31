@@ -64,7 +64,7 @@ export async function updateSenderStatusAction(
     });
   });
 
-  revalidatePath("/admin");
+  revalidatePath("/admin/senders");
   revalidatePath("/dashboard");
   revalidatePath("/sender-numbers");
   return { success: `상태를 '${toStatus}'(으)로 변경했습니다.` };
@@ -98,7 +98,7 @@ export async function updateUserRoleAction(
 
   await db.update(users).set({ role }).where(eq(users.id, userId));
 
-  revalidatePath("/admin");
+  revalidatePath("/admin/users");
   return {
     success:
       role === "admin"
@@ -133,7 +133,7 @@ export async function adjustUserCreditsAction(
   const ref = `admin:${admin.id}:adjust${memo ? `:${memo}` : ""}`;
   const balance = await adjustCredits(userId, delta, ref);
 
-  revalidatePath("/admin");
+  revalidatePath("/admin/users");
   revalidatePath("/dashboard");
   return {
     success: `${delta > 0 ? "+" : ""}${delta} 조정 완료 (잔액 ${balance}).`,
