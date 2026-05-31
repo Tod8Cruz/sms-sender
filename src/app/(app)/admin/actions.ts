@@ -3,8 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { senderNumbers, senderStatusLogs } from "@/db/schema";
+import { senderNumbers, senderStatusLogs, users } from "@/db/schema";
 import { requireAdmin } from "@/lib/dal";
+import { adjustCredits } from "@/lib/credit";
 import {
   ADMIN_ASSIGNABLE_STATUSES,
   type FormState,
@@ -67,4 +68,37 @@ export async function updateSenderStatusAction(
   revalidatePath("/dashboard");
   revalidatePath("/sender-numbers");
   return { success: `상태를 '${toStatus}'(으)로 변경했습니다.` };
+}
+
+/** 관리자: 사용자 크레딧 수동 조정(지급/차감). PRD §4.7 / M4-6(선택) */
+export async function adjustUserCreditsAction(
+  _prev: FormState,
+  formData: FormData
+): Promise<FormState> {
+  const admin = await requireAdmin();
+
+  const userId = Number(formData.get("userId"));
+  const delta = Number(formData.get("delta"));
+  const memo = String(formData.get("memo") ?? "").trim();
+
+  if (!Number.isInteger(userId)) return { error: "잘못된 사용자입니다." };
+  if (!Number.isInteger(delta) || delta === 0) {
+    return { error: "조정 크레딧은 0이 아닌 정수여야 합니다." };
+  }
+
+  const [target] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!target) return { error: "사용자를 찾을 수 없습니다." };
+
+  const ref = `admin:${admin.id}:adjust${memo ? `:${memo}` : ""}`;
+  const balance = await adjustCredits(userId, delta, ref);
+
+  revalidatePath("/admin");
+  revalidatePath("/dashboard");
+  return {
+    success: `${delta > 0 ? "+" : ""}${delta} 조정 완료 (잔액 ${balance}).`,
+  };
 }

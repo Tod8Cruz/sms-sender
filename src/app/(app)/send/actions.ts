@@ -14,6 +14,12 @@ import {
   type MessageType,
 } from "@/lib/message";
 import { sendMany } from "@/lib/solapi";
+import {
+  getBalance,
+  deductCredits,
+  refundCredits,
+  InsufficientCreditsError,
+} from "@/lib/credit";
 
 export interface SendRecipientInput {
   name?: string | null;
@@ -40,6 +46,8 @@ export type SendResult =
       success: number;
       fail: number;
       creditUsed: number;
+      creditRefunded: number;
+      balanceAfter: number;
       /** test=mock(테스트 성공) / live=실발송. */
       mode: "test" | "live";
       /** live에서 Solapi 정상 응답(접수) 수신 여부 = 실발송 성공 기준. test에서는 false. */
@@ -53,7 +61,8 @@ export type SendResult =
  * 즉시 발송. PRD §4.5 / M3-6
  * - 게이트: 승인완료 발신번호 + 수신자≥1 + 본문 존재
  * - 수신자별 치환문구 적용 → Solapi 그룹 발송(send-many) → 결과 집계
- * - 크레딧 차감/환불은 M4에서 구현. 여기서는 산정된 creditUsed만 기록한다.
+ * - 크레딧: 발송 전 전체 차감 → 접수 실패분 자동 환불. PRD §4.5/§4.7
+ *   (live인데 Solapi 응답 미수신이면 전원 실패 → 전액 환불)
  */
 export async function sendMessage(input: SendInput): Promise<SendResult> {
   const user = await requireUser();
@@ -111,6 +120,15 @@ export async function sendMessage(input: SendInput): Promise<SendResult> {
     ),
   }));
 
+  // 크레딧 잔액 확인 + 발송 전 전체 차감(부족하면 차단). PRD §4.5/§4.7
+  let balance = await getBalance(user.id);
+  if (balance < cost) {
+    return {
+      ok: false,
+      error: `크레딧이 부족합니다. (필요 ${cost} / 보유 ${balance})`,
+    };
+  }
+
   // 메시지 레코드 생성(발송중)
   const [msg] = await db
     .insert(messages)
@@ -127,7 +145,18 @@ export async function sendMessage(input: SendInput): Promise<SendResult> {
     })
     .returning({ id: messages.id });
 
-  // Solapi 발송(키 없으면 mock)
+  // 발송 전 전체 차감
+  try {
+    await deductCredits(user.id, cost, `message:${msg.id}`);
+  } catch (e) {
+    if (e instanceof InsufficientCreditsError) {
+      await db.update(messages).set({ status: "failed" }).where(eq(messages.id, msg.id));
+      return { ok: false, error: "크레딧이 부족합니다." };
+    }
+    throw e;
+  }
+
+  // Solapi 발송(키 없거나 SMS_LIVE_SEND!=true 이면 test/mock)
   const result = await sendMany({
     from: sender.number,
     type,
@@ -158,6 +187,13 @@ export async function sendMessage(input: SendInput): Promise<SendResult> {
 
   await db.insert(messageRecipients).values(rows);
 
+  // 접수 실패분 자동 환불. PRD §4.5
+  // (live 미응답이면 전원 실패 → 전액 환불되어 creditUsed=0 이 된다.)
+  const refund = fail > 0 ? creditCost(type, fail) : 0;
+  if (refund > 0) {
+    await refundCredits(user.id, refund, `message:${msg.id}:refund`);
+  }
+
   // 메시지 상태 판정.
   // - live인데 Solapi 정상 응답을 못 받음(responded=false) → 발송 실패.
   // - 그 외엔 수신자 접수 결과로 판정(전건 실패면 failed, 그 외 sent).
@@ -171,9 +207,12 @@ export async function sendMessage(input: SendInput): Promise<SendResult> {
       status,
       successCount: success,
       failCount: fail,
+      creditUsed: cost - refund,
       solapiGroupId: result.groupId,
     })
     .where(eq(messages.id, msg.id));
+
+  balance = await getBalance(user.id);
 
   return {
     ok: true,
@@ -182,7 +221,9 @@ export async function sendMessage(input: SendInput): Promise<SendResult> {
     total: recipients.length,
     success,
     fail,
-    creditUsed: cost,
+    creditUsed: cost - refund,
+    creditRefunded: refund,
+    balanceAfter: balance,
     mode: result.mode,
     responded: result.responded,
     ...(result.reason ? { reason: result.reason } : {}),

@@ -64,6 +64,8 @@ export function SendClient({
   const [title, setTitle] = useState("");
   const [isAd, setIsAd] = useState(false);
 
+  // 발송 후 잔액을 즉시 반영하기 위한 로컬 상태(서버 응답의 balanceAfter로 갱신). PRD §4.7
+  const [balanceState, setBalanceState] = useState(balance);
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<SendResult | null>(null);
 
@@ -97,7 +99,7 @@ export function SendClient({
   const bytes = countBytes(composed);
   const type = detectType(composed, 0);
   const cost = creditCost(type, recipients.length);
-  const afterBalance = balance - cost;
+  const afterBalance = balanceState - cost;
 
   // ---- 미리보기 (첫 수신자 기준) ----
   const previewRecipient = recipients[0];
@@ -137,7 +139,10 @@ export function SendClient({
         })),
       });
       setResult(res);
-      if (res.ok) setRecipients([]);
+      if (res.ok) {
+        setRecipients([]);
+        setBalanceState(res.balanceAfter);
+      }
     });
   }
 
@@ -368,20 +373,17 @@ export function SendClient({
               label="차감 크레딧"
               value={`${cost} (≈ ${(cost * CREDIT_UNIT_PRICE_KRW).toLocaleString()}원)`}
             />
-            <Row label="현재 잔액" value={`${balance.toLocaleString()}`} />
-            <Row
-              label="발송 후 잔액"
-              value={`${afterBalance.toLocaleString()}`}
-            />
-            {cost > balance && (
-              <p className="rounded bg-amber-50 p-2 text-xs text-amber-800">
-                잔액이 부족합니다. (크레딧 차감/차단은 M4에서 적용)
+            <Row label="현재 잔액" value={`${balanceState.toLocaleString()}`} />
+            <Row label="발송 후 잔액" value={`${afterBalance.toLocaleString()}`} />
+            {cost > balanceState && (
+              <p className="rounded bg-red-50 p-2 text-xs text-red-700">
+                잔액이 부족합니다. 충전 후 발송하세요.
               </p>
             )}
 
             <Button
               className="mt-2 w-full"
-              disabled={!canSend}
+              disabled={!canSend || cost > balanceState}
               onClick={doSend}
             >
               <SendIcon className="size-4" />
@@ -412,6 +414,7 @@ function Row({ label, value }: { label: string; value: string }) {
 
 // 발송 결과 표시: 테스트 성공 / 실발송 성공 / 실발송 실패 3분기.
 // 성공 기준 = Solapi 정상 응답(responded=true). mode=test 는 "테스트 성공"으로 구분.
+// 크레딧 차감/환불/잔여(M4)도 함께 노출.
 function SendOutcome({
   result,
 }: {
@@ -421,7 +424,9 @@ function SendOutcome({
     <>
       <p className="mt-1">
         성공 {result.success} · 실패 {result.fail} · 차감 {result.creditUsed}
+        {result.creditRefunded > 0 ? ` · 환불 ${result.creditRefunded}` : ""}
       </p>
+      <p className="mt-1">잔여 크레딧 {result.balanceAfter.toLocaleString()}</p>
       <Link
         href={`/history/${result.messageId}`}
         className="mt-1 inline-block underline"
@@ -444,7 +449,7 @@ function SendOutcome({
     );
   }
 
-  // 2) 실발송 실패 — Solapi 정상 응답을 받지 못함
+  // 2) 실발송 실패 — Solapi 정상 응답을 받지 못함 (전액 환불됨)
   if (!result.responded) {
     return (
       <div className="rounded bg-red-50 p-3 text-xs text-red-700">
