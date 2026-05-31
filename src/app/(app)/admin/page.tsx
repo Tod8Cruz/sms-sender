@@ -5,6 +5,7 @@ import {
   senderNumbers,
   senderDocuments,
   senderStatusLogs,
+  creditAccounts,
   users,
 } from "@/db/schema";
 import { requireAdmin } from "@/lib/dal";
@@ -23,6 +24,7 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { SenderStatusControls } from "./sender-controls";
+import { CreditControls } from "./credit-controls";
 
 function formatPhone(num: string): string {
   if (num.length === 11) return num.replace(/(\d{3})(\d{4})(\d{4})/, "$1-$2-$3");
@@ -86,6 +88,19 @@ export default async function AdminPage() {
     list.push(l);
     logsBySender.set(l.senderNumberId, list);
   }
+
+  // 사용자별 크레딧 잔액 (M4-6)
+  const userRows = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      role: users.role,
+      balance: creditAccounts.balance,
+    })
+    .from(users)
+    .leftJoin(creditAccounts, eq(creditAccounts.userId, users.id))
+    .orderBy(users.id);
 
   const pending = senders.filter((s) =>
     PENDING_STATUSES.includes(s.status as SenderStatus)
@@ -211,6 +226,35 @@ export default async function AdminPage() {
         ) : (
           <div className="grid gap-4 lg:grid-cols-2">{done.map(renderCard)}</div>
         )}
+      </section>
+
+      <section className="mt-8">
+        <h2 className="mb-3 text-sm font-semibold">
+          사용자 크레딧 관리 ({userRows.length})
+        </h2>
+        <Card>
+          <CardContent className="divide-y divide-[var(--border)] p-0">
+            {userRows.map((u) => (
+              <div
+                key={u.id}
+                className="flex flex-wrap items-center justify-between gap-3 p-4"
+              >
+                <div className="text-sm">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium">{u.name}</span>
+                    {u.role === "admin" && (
+                      <Badge variant="secondary">관리자</Badge>
+                    )}
+                  </div>
+                  <div className="text-[var(--muted-foreground)]">
+                    {u.email} · 잔액 {(u.balance ?? 0).toLocaleString()}
+                  </div>
+                </div>
+                <CreditControls userId={u.id} />
+              </div>
+            ))}
+          </CardContent>
+        </Card>
       </section>
     </div>
   );

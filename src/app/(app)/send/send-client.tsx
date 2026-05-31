@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useTransition, type ChangeEvent } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Search, Upload, Users, X, Send as SendIcon } from "lucide-react";
 import type { ApiClass, ApiStudent } from "@/lib/students";
 import {
@@ -66,6 +67,7 @@ export function SendClient({
 
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<SendResult | null>(null);
+  const router = useRouter();
 
   // ---- 수신자 추가/제거 (번호 기준 중복 제거) ----
   function addRecipients(list: Recipient[]) {
@@ -113,8 +115,13 @@ export function SendClient({
       )
     : applyAd(body, isAd);
 
+  const insufficient = cost > balance;
   const canSend =
-    senderId > 0 && recipients.length > 0 && body.trim().length > 0 && !pending;
+    senderId > 0 &&
+    recipients.length > 0 &&
+    body.trim().length > 0 &&
+    !insufficient &&
+    !pending;
 
   function insertToken(token: string) {
     setBody((b) => (b ? `${b}${token}` : token));
@@ -137,7 +144,10 @@ export function SendClient({
         })),
       });
       setResult(res);
-      if (res.ok) setRecipients([]);
+      if (res.ok) {
+        setRecipients([]);
+        router.refresh(); // 잔액(현재 잔액 카드) 최신화
+      }
     });
   }
 
@@ -373,9 +383,12 @@ export function SendClient({
               label="발송 후 잔액"
               value={`${afterBalance.toLocaleString()}`}
             />
-            {cost > balance && (
+            {insufficient && (
               <p className="rounded bg-amber-50 p-2 text-xs text-amber-800">
-                잔액이 부족합니다. (크레딧 차감/차단은 M4에서 적용)
+                크레딧이 부족합니다. (필요 {cost} · 잔액 {balance}){" "}
+                <Link href="/billing" className="font-medium underline">
+                  충전하기
+                </Link>
               </p>
             )}
 

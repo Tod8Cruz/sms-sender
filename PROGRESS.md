@@ -10,10 +10,10 @@
 
 ## 📍 현재 상태 (Resume 지점)
 
-- **진행 마일스톤**: M3 (발송) ✅ 완료 (빌드 + QA 23/23 ALL PASS) → **M4 시작 대기**
+- **진행 마일스톤**: M4 (크레딧/충전) ✅ 완료 (빌드 + QA 26/26 ALL PASS) → **M5 시작 대기**
 - **최근 업데이트**: 2026-05-31
-- **다음 할 일**: M4-1 (가입 시 무료 100 크레딧 지급)부터 시작. ※ M3 잔여: ⓐ MMS 이미지 첨부 v1 미구현(SMS/LMS만) ⓑ 발송 시 크레딧 **차감/환불은 M4**(M3는 산정 creditUsed만 기록, 잔액 미차감) ⓒ 발송버튼 실클릭은 브라우저 검증 권장(HTTP QA는 mock 시드로 내역 렌더 검증)
-- **블로커/대기**: 없음. 발송은 `lib/solapi.ts sendMany()` — 실발송은 **SOLAPI 키 + `SMS_LIVE_SEND=true`** 둘 다일 때만, 그 외 무조건 mock(접수성공 시뮬). 학생/반은 외부 더미 API(`STUDENT_API_BASE_URL`, 로컬 :4000)를 서버 라우트(`/api/classes`,`/api/students`, 미인증 401)로 프록시. 로컬 Docker Postgres:5433. QA 헬퍼: `scripts/qa-all.mjs`(테스트 전용).
+- **다음 할 일**: M5-1 (예약 발송 UI)부터 시작. ※ M4 잔여: ⓐ MMS 이미지 첨부 여전히 v1 미구현 ⓑ 충전은 **목업**(실 PG 없음 — `billing/actions.ts chargePackage` 앞단에 PG 승인만 끼우면 됨) ⓒ 발송 차감→실패 환불 통합 경로는 build+로직+불변식 QA로 검증(실클릭 브라우저 검증 권장). **작업은 워크트리 `../sms-sender-m4`(브랜치 `m4-credits`)에서 진행 — main 병합 필요.**
+- **블로커/대기**: 없음. 크레딧 변동의 단일 진입점은 `lib/credit.ts`(deduct/refund/charge/adjust — 모두 잔액 갱신 + `credit_transactions` 로그). 차감은 `balance >= amount` 가드로 원자적 차단(음수 방지). 발송은 `lib/solapi.ts sendMany()` — 실발송은 **SOLAPI 키 + `SMS_LIVE_SEND=true`** 둘 다일 때만, 그 외 mock. 로컬 Docker Postgres:5433. QA 헬퍼: `scripts/qa-all.mjs`(M3), `scripts/qa-m4.mjs`(M4).
 
 > 작업 재개 시 이 4줄을 먼저 갱신할 것.
 
@@ -84,14 +84,15 @@ BLOB_READ_WRITE_TOKEN=  # Vercel Blob
 - [x] **M3-QA.** 통과 — `npm run build` ✅(tsc 0 에러, 15 라우트) + 자동 QA 하니스(`scripts/qa-all.mjs`, Node fetch) **23/23 ALL PASS**:
       더미API/세션쿠키/authed 4페이지 200/API프록시(검색필터 강민준)/미인증 401 차단/`/send`·`/students` UI 키워드/내역 목록·상세(마스킹 010-****-0001·실패상태)/byte경계(45=90 SMS·46=92 LMS). 발송은 mock 시드로 내역 검증(실발송 0건).
 
-### M4 — 크레딧 / 충전  ⬜
-- [ ] M4-1. 가입 시 무료 100 크레딧 지급
-- [ ] M4-2. 발송 차감 로직(가중치 SMS1/LMS2/MMS2) + 잔액 부족 차단
-- [ ] M4-3. 접수 실패분 자동 환불(CreditTransaction refund)
-- [ ] M4-4. 크레딧 변동 로그 화면
-- [ ] M4-5. 충전(목업) — 패키지 선택 → 목업 결제 → 즉시 반영
-- [ ] M4-6. 관리자 크레딧 조정(선택)
-- [ ] **M4-QA.** `/qa` 스킬로 QA (무료지급/차감 가중치/잔액부족 차단/실패 환불/목업 충전) → 수정 후 통과
+### M4 — 크레딧 / 충전  ✅  (완료)
+- [x] M4-1. 가입 시 무료 100 크레딧 지급 — `(auth)/actions.ts` 가입 트랜잭션에서 `creditAccounts` 100 + `grant` tx(ref=`signup_free_grant`). `freeCreditsGranted=true`
+- [x] M4-2. 발송 차감 로직(가중치 SMS1/LMS2/MMS2) + 잔액 부족 차단 — `lib/credit.ts deductCredits`(`balance>=amount` 가드, 원자적). `send/actions.ts`가 메시지 생성+차감을 한 트랜잭션으로 처리, 부족 시 롤백+에러. send-client 게이트(`cost>balance` 발송 차단 + 충전 링크)
+- [x] M4-3. 접수 실패분 자동 환불(CreditTransaction refund) — 발송 후 `실패건수 × 가중치` 만큼 `refundCredits`, `creditUsed`는 성공분(net)으로 정정
+- [x] M4-4. 크레딧 변동 로그 화면 — `billing/page.tsx` 변동 내역(지급/충전/차감/환불, 최신 50건, +/− 색상)
+- [x] M4-5. 충전(목업) — 패키지 선택 → 목업 결제 → 즉시 반영 — `CREDIT_PACKAGES`(스타터/베이직/프로/맥스+보너스), `billing/{billing-client,actions}.tsx`(`chargePackage`→`chargeCredits`), 결제 후 `router.refresh()`
+- [x] M4-6. 관리자 크레딧 조정 — `admin/{actions,credit-controls}.tsx`(`adjustUserCreditsAction`→`adjustCredits`, GREATEST 0 하한), admin 페이지 사용자별 잔액+인라인 조정 폼
+- [x] **M4-QA.** 통과 — `npm run build` ✅(tsc 0 에러, 15 라우트) + `scripts/qa-m4.mjs` **26/26 ALL PASS**:
+      차감 가드(5<6 차단·5≥5 성공)/환불/충전/관리자 조정+음수하한/거래로그 type 기록/가입 grant tx/billing 렌더(잔액·패키지4종·결제·변동내역·배지)/admin 크레딧 섹션. (실발송 0건 — mock)
 
 ### M5 — 예약 발송  ⬜
 - [ ] M5-1. 예약 발송 UI(날짜·시간)
@@ -110,6 +111,7 @@ BLOB_READ_WRITE_TOKEN=  # Vercel Blob
 
 | 날짜 | 작업 | 메모 |
 |------|------|------|
+| 2026-05-31 | **M4 완료 + M4-QA 통과(26/26)** | 워크트리 `../sms-sender-m4`(브랜치 `m4-credits`)에서 진행. 크레딧 단일 진입점 `lib/credit.ts`(deduct 원자적 가드/refund/charge/adjust). 발송: 차감↔메시지 생성 트랜잭션 + 실패분 자동환불(creditUsed=net). 충전: 목업 패키지 4종(`billing/`). 변동 로그 화면 + 관리자 크레딧 조정(`admin/credit-controls`). 신규: `lib/credit.ts`, `billing/{actions,billing-client}.tsx`, `admin/credit-controls.tsx`, `scripts/qa-m4.mjs`. QA: build ✅(15라우트) + qa-m4 26/26 PASS. **main 병합 대기.** |
 | 2026-05-31 | **M3 완료 + M3-QA 통과(23/23)** | 수신자 3탭(개인/반/CSV)+중복제거, byte/건수(SMS/LMS), 치환(#이름/#반/#학년/#나이)+미리보기, 광고 토글, 게이트+요약, Solapi `send-many`(mock 안전장치: 키+`SMS_LIVE_SEND=true` 동시 충족 시만 실발송), 발송 내역 목록/상세(번호 마스킹). 학생/반은 외부 더미 API 어댑터+서버 프록시(미인증 401). 신규: `lib/{students,message,solapi}.ts`, `ui/textarea.tsx`, `api/{classes,students}`, `send/{page,send-client,actions}`, `history/{page,[id]/page}`, `scripts/qa-all.mjs`. QA: build ✅(15라우트) + Node fetch 하니스 23/23 PASS. **잔여**: MMS 이미지·크레딧 차감/환불(M4). |
 | 2026-05-31 | **DB URL 환경 분리 (로컬/Neon)** | `DATABASE_URL_LOCAL`(Docker) / `DATABASE_URL_PROD`(Neon) 분리 + `DATABASE_URL` 강제우선. 선택 로직 `src/db/url.ts`(우선순위: 명시 DATABASE_URL → DB_TARGET=prod → NODE_ENV=production → 로컬). drizzle.config·db/index 공용 사용. `db:migrate:prod`/`db:push:prod`/`db:studio:prod` 추가. **db 클라이언트 lazy화**(Proxy) — 빌드 시 prod URL 없어도 안 깨짐. `npm run build` ✅(prod env, prod URL 미설정 상태에서도 통과) |
 | 2026-05-31 | **M2 완료 + M2-QA 통과** | 발신번호 등록/서류업로드/상태/재제출(사용자) + 신청큐/상태변경/이력/서류뷰(관리자) + 발송 게이트. 서류는 로컬FS(`.data/uploads`)→`/api/files/[id]` 인증 스트리밍, 토큰 있으면 Vercel Blob(`@vercel/blob` 설치). QA: build ✅(tsc 0 에러, 14 라우트) + 쿠키 인증 페이지 검증 전항목 PASS(렌더/role가드/게이트). admin@example.com=admin, teacher@example.com=user. |

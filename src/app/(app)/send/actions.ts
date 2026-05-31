@@ -13,6 +13,8 @@ import {
   normalizePhone,
   type MessageType,
 } from "@/lib/message";
+import { CREDIT_WEIGHTS } from "@/lib/constants";
+import { deductCredits, refundCredits } from "@/lib/credit";
 import { sendMany } from "@/lib/solapi";
 
 export interface SendRecipientInput {
@@ -46,9 +48,9 @@ export type SendResult =
 
 /**
  * 즉시 발송. PRD §4.5 / M3-6
- * - 게이트: 승인완료 발신번호 + 수신자≥1 + 본문 존재
+ * - 게이트: 승인완료 발신번호 + 수신자≥1 + 본문 존재 + 크레딧 충분
  * - 수신자별 치환문구 적용 → Solapi 그룹 발송(send-many) → 결과 집계
- * - 크레딧 차감/환불은 M4에서 구현. 여기서는 산정된 creditUsed만 기록한다.
+ * - 크레딧: 발송 직전 전체 차감(잔액 부족 시 차단) → 접수 실패분 자동 환불(M4-2/3)
  */
 export async function sendMessage(input: SendInput): Promise<SendResult> {
   const user = await requireUser();
@@ -106,21 +108,40 @@ export async function sendMessage(input: SendInput): Promise<SendResult> {
     ),
   }));
 
-  // 메시지 레코드 생성(발송중)
-  const [msg] = await db
-    .insert(messages)
-    .values({
-      userId: user.id,
-      senderNumberId: sender.id,
-      type,
-      title,
-      body: composed,
-      isAd: input.isAd,
-      status: "sending",
-      recipientCount: recipients.length,
-      creditUsed: cost,
-    })
-    .returning({ id: messages.id });
+  // 메시지 레코드 생성 + 크레딧 전체 차감을 한 트랜잭션으로 처리.
+  // 잔액이 부족하면 차감이 거부되고 트랜잭션이 롤백되어 메시지도 만들어지지 않는다. (M4-2)
+  let msgId: number;
+  try {
+    msgId = await db.transaction(async (tx) => {
+      const [msg] = await tx
+        .insert(messages)
+        .values({
+          userId: user.id,
+          senderNumberId: sender.id,
+          type,
+          title,
+          body: composed,
+          isAd: input.isAd,
+          status: "sending",
+          recipientCount: recipients.length,
+          creditUsed: cost,
+        })
+        .returning({ id: messages.id });
+
+      const ok = await deductCredits(tx, user.id, cost, `message:${msg.id}`);
+      if (!ok) throw new InsufficientCreditsError();
+      return msg.id;
+    });
+  } catch (err) {
+    if (err instanceof InsufficientCreditsError) {
+      return {
+        ok: false,
+        error: `크레딧이 부족합니다. (필요 ${cost}) 충전 후 다시 시도해 주세요.`,
+      };
+    }
+    throw err;
+  }
+  const msg = { id: msgId };
 
   // Solapi 발송(키 없으면 mock)
   const result = await sendMany({
@@ -151,17 +172,28 @@ export async function sendMessage(input: SendInput): Promise<SendResult> {
     };
   });
 
-  await db.insert(messageRecipients).values(rows);
+  // 접수 실패분 자동 환불: 실패 건수 × 유형 가중치. (M4-3)
+  const refund = fail * CREDIT_WEIGHTS[type];
+  const netUsed = cost - refund;
 
-  await db
-    .update(messages)
-    .set({
-      status: fail === 0 ? "sent" : success === 0 ? "failed" : "sent",
-      successCount: success,
-      failCount: fail,
-      solapiGroupId: result.groupId,
-    })
-    .where(eq(messages.id, msg.id));
+  await db.transaction(async (tx) => {
+    await tx.insert(messageRecipients).values(rows);
+
+    if (refund > 0) {
+      await refundCredits(tx, user.id, refund, `message:${msg.id}:fail`);
+    }
+
+    await tx
+      .update(messages)
+      .set({
+        status: fail === 0 ? "sent" : success === 0 ? "failed" : "sent",
+        successCount: success,
+        failCount: fail,
+        creditUsed: netUsed, // 실제 차감(=성공분)으로 정정
+        solapiGroupId: result.groupId,
+      })
+      .where(eq(messages.id, msg.id));
+  });
 
   return {
     ok: true,
@@ -170,7 +202,10 @@ export async function sendMessage(input: SendInput): Promise<SendResult> {
     total: recipients.length,
     success,
     fail,
-    creditUsed: cost,
+    creditUsed: netUsed,
     mock: result.mock,
   };
 }
+
+/** 잔액 부족 시 트랜잭션 롤백용 내부 에러. */
+class InsufficientCreditsError extends Error {}
