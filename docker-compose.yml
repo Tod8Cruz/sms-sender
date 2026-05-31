@@ -1,0 +1,19 @@
+# 로컬 개발용 Postgres. 프로덕션은 Neon을 사용합니다.
+#   docker compose up -d      # 기동
+#   docker compose down       # 중지 (데이터 보존)
+#   docker compose down -v    # 중지 + 데이터 삭제
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: sms-pg
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: sms_sender
+    ports:
+      - "5433:5432"
+    volumes:
+      - sms_pg_data:/var/lib/postgresql/data
+
+volumes:
+  sms_pg_data:
