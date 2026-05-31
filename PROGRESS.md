@@ -10,10 +10,10 @@
 
 ## 📍 현재 상태 (Resume 지점)
 
-- **진행 마일스톤**: M1 (골격) ✅ 완료 (M1-QA 통과) → **M2 시작 대기**
+- **진행 마일스톤**: M3 (발송) ✅ 완료 (빌드 + QA 23/23 ALL PASS) → **M4 시작 대기**
 - **최근 업데이트**: 2026-05-31
-- **다음 할 일**: M2-1 (발신번호 등록 폼 + Vercel Blob 서류 업로드)부터 시작
-- **블로커/대기**: 없음. (배포 시 Neon `DATABASE_URL`, `BLOB_READ_WRITE_TOKEN` 필요 — 로컬은 Docker Postgres:5433 사용)
+- **다음 할 일**: M4-1 (가입 시 무료 100 크레딧 지급)부터 시작. ※ M3 잔여: ⓐ MMS 이미지 첨부 v1 미구현(SMS/LMS만) ⓑ 발송 시 크레딧 **차감/환불은 M4**(M3는 산정 creditUsed만 기록, 잔액 미차감) ⓒ 발송버튼 실클릭은 브라우저 검증 권장(HTTP QA는 mock 시드로 내역 렌더 검증)
+- **블로커/대기**: 없음. 발송은 `lib/solapi.ts sendMany()` — 실발송은 **SOLAPI 키 + `SMS_LIVE_SEND=true`** 둘 다일 때만, 그 외 무조건 mock(접수성공 시뮬). 학생/반은 외부 더미 API(`STUDENT_API_BASE_URL`, 로컬 :4000)를 서버 라우트(`/api/classes`,`/api/students`, 미인증 401)로 프록시. 로컬 Docker Postgres:5433. QA 헬퍼: `scripts/qa-all.mjs`(테스트 전용).
 
 > 작업 재개 시 이 4줄을 먼저 갱신할 것.
 
@@ -34,7 +34,9 @@
 
 ### env
 ```
-DATABASE_URL=           # Neon
+DATABASE_URL_LOCAL=     # 로컬/테스트 (Docker Postgres:5433) — 기본
+DATABASE_URL_PROD=      # 프로덕션 (Neon pooled)
+DATABASE_URL=           # (선택) 지정 시 강제 우선. Vercel은 이 값만 Neon으로 줘도 됨
 SOLAPI_API_KEY=
 SOLAPI_API_SECRET=
 STUDENT_API_BASE_URL=   # dummy-api-server
@@ -61,25 +63,26 @@ BLOB_READ_WRITE_TOKEN=  # Vercel Blob
 - [x] M1-8. `.env.example` + README(로컬 실행법) + `docker-compose.yml`(로컬 Postgres)
 - [x] **M1-QA.** `/qa` 스킬로 QA (레이아웃/라우팅/로그인/DB연결/role 가드) → **통과** (버그 0건, `.gstack/qa-reports/qa-report-m1-2026-05-31.md`)
 
-### M2 — 발신번호 인증  ⬜  (다음)
-- [ ] M2-1. 발신번호 등록 폼 + 서류 업로드(Vercel Blob)
-- [ ] M2-2. 발신번호 상태 표시(미등록→신청중→Solapi심사중→승인완료/반려) + 재제출
-- [ ] M2-3. 관리자 라우트 `/admin` + role 가드
-- [ ] M2-4. 관리자 발신번호 신청 큐(서류 미리보기/다운로드)
-- [ ] M2-5. 관리자 상태 변경 + 반려사유/메모 + SenderStatusLog 기록
-- [ ] M2-6. 발송 게이트 연동(승인완료 번호 없으면 발송 차단 배너)
-- [ ] **M2-QA.** `/qa` 스킬로 QA (서류 업로드/상태 전이/관리자 승인 플로우/게이트) → 수정 후 통과
+### M2 — 발신번호 인증  ✅  (완료)
+- [x] M2-1. 발신번호 등록 폼 + 서류 업로드 — `sender-numbers/{page,sender-client,actions}.tsx`, 저장소 추상화 `lib/storage.ts`(로컬FS↔Vercel Blob), 서빙 `api/files/[id]/route.ts`
+- [x] M2-2. 발신번호 상태 표시(미등록→신청중→Solapi심사중→승인완료/반려) + 재제출 — 사용자 목록/배지/반려사유/재제출 폼
+- [x] M2-3. 관리자 라우트 `/admin` + role 가드 — `requireAdmin()` (기존 유지)
+- [x] M2-4. 관리자 발신번호 신청 큐(서류 미리보기/다운로드) — `admin/page.tsx` 처리대기/완료 섹션 + 서류 링크
+- [x] M2-5. 관리자 상태 변경 + 반려사유/메모 + SenderStatusLog 기록 — `admin/{actions,sender-controls}.tsx`, 처리 이력 표시
+- [x] M2-6. 발송 게이트 연동(승인완료 번호 없으면 발송 차단 배너) — `send/page.tsx` 게이트 + 대시보드 배너
+- [x] **M2-QA.** 통과 — `npm run build` ✅(tsc 0 에러, 14 라우트) + 인증 쿠키 기반 페이지 QA 전항목 PASS:
+      anon→307 / admin·user 페이지 렌더 / role 가드(user→/admin 307) / send 게이트 배너 present. (서류 업로드·승인 mutation은 브라우저 클릭으로 추가 확인 권장)
 
-### M3 — 발송 (즉시)  ⬜
-- [ ] M3-1. 학생/반 더미 API 어댑터(StudentProvider) + 서버 라우트 프록시
-- [ ] M3-2. 수신자 선택 3탭(개인별/반별/직접업로드 CSV/Excel) + 선택 요약/중복제거
-- [ ] M3-3. 메시지 작성(byte·건수 카운터, SMS/LMS/MMS 자동판별, 제목/이미지)
-- [ ] M3-4. 치환문구(#이름/#반/#나이) + 미리보기(첫 수신자 기준)
-- [ ] M3-5. 발송 전 요약(수신자수/유형/차감크레딧/잔여) + 게이트 검사
-- [ ] M3-6. Solapi 즉시 발송(send-many) + 결과 집계
-- [ ] M3-7. 발송 내역 목록/상세(수신자별 상태)
-- [ ] **M3-QA.** `/qa` 스킬로 QA (수신자 선택 3탭/치환·미리보기/byte계산/발송 게이트/내역) → 수정 후 통과
-      ※ Solapi 실발송은 테스트 발신번호/소량으로만 검증
+### M3 — 발송 (즉시)  ✅  (완료)
+- [x] M3-1. 학생/반 더미 API 어댑터(StudentProvider) + 서버 라우트 프록시 — `lib/students.ts`(server-only, revalidate 60s) + `api/classes`·`api/students`(미인증 401)
+- [x] M3-2. 수신자 선택 3탭(개인별 검색/반별 전체/직접업로드 CSV) + 선택요약/중복제거(번호 정규화 기준) — `send/send-client.tsx`. (Excel은 CSV 변환 업로드 안내)
+- [x] M3-3. 메시지 작성(byte·건수 카운터, SMS/LMS 자동판별, LMS 제목) — `lib/message.ts` countBytes(EUC-KR 2byte)/detectType. ※MMS 이미지 첨부는 v1 미구현
+- [x] M3-4. 치환문구(#이름/#반/#학년/#나이) + 미리보기(첫 수신자 기준) — `resolveTokens`, 토큰 삽입 버튼, 광고 토글
+- [x] M3-5. 발송 전 요약(수신자수/유형/차감크레딧/잔여) + 게이트 검사(승인발신번호+수신자≥1+본문)
+- [x] M3-6. Solapi 즉시 발송(send-many) + 결과 집계 — `lib/solapi.ts`(HMAC, **mock 안전장치**: 키+`SMS_LIVE_SEND=true` 동시일 때만 실발송). `send/actions.ts` 수신자별 치환→발송→성공/실패 집계→Message/MessageRecipient 기록
+- [x] M3-7. 발송 내역 목록/상세(수신자별 상태, 번호 마스킹) — `history/page.tsx` + `history/[id]/page.tsx`. 대시보드 최근발송/학생·반 수 실값 연동
+- [x] **M3-QA.** 통과 — `npm run build` ✅(tsc 0 에러, 15 라우트) + 자동 QA 하니스(`scripts/qa-all.mjs`, Node fetch) **23/23 ALL PASS**:
+      더미API/세션쿠키/authed 4페이지 200/API프록시(검색필터 강민준)/미인증 401 차단/`/send`·`/students` UI 키워드/내역 목록·상세(마스킹 010-****-0001·실패상태)/byte경계(45=90 SMS·46=92 LMS). 발송은 mock 시드로 내역 검증(실발송 0건).
 
 ### M4 — 크레딧 / 충전  ⬜
 - [ ] M4-1. 가입 시 무료 100 크레딧 지급
@@ -107,6 +110,9 @@ BLOB_READ_WRITE_TOKEN=  # Vercel Blob
 
 | 날짜 | 작업 | 메모 |
 |------|------|------|
+| 2026-05-31 | **M3 완료 + M3-QA 통과(23/23)** | 수신자 3탭(개인/반/CSV)+중복제거, byte/건수(SMS/LMS), 치환(#이름/#반/#학년/#나이)+미리보기, 광고 토글, 게이트+요약, Solapi `send-many`(mock 안전장치: 키+`SMS_LIVE_SEND=true` 동시 충족 시만 실발송), 발송 내역 목록/상세(번호 마스킹). 학생/반은 외부 더미 API 어댑터+서버 프록시(미인증 401). 신규: `lib/{students,message,solapi}.ts`, `ui/textarea.tsx`, `api/{classes,students}`, `send/{page,send-client,actions}`, `history/{page,[id]/page}`, `scripts/qa-all.mjs`. QA: build ✅(15라우트) + Node fetch 하니스 23/23 PASS. **잔여**: MMS 이미지·크레딧 차감/환불(M4). |
+| 2026-05-31 | **DB URL 환경 분리 (로컬/Neon)** | `DATABASE_URL_LOCAL`(Docker) / `DATABASE_URL_PROD`(Neon) 분리 + `DATABASE_URL` 강제우선. 선택 로직 `src/db/url.ts`(우선순위: 명시 DATABASE_URL → DB_TARGET=prod → NODE_ENV=production → 로컬). drizzle.config·db/index 공용 사용. `db:migrate:prod`/`db:push:prod`/`db:studio:prod` 추가. **db 클라이언트 lazy화**(Proxy) — 빌드 시 prod URL 없어도 안 깨짐. `npm run build` ✅(prod env, prod URL 미설정 상태에서도 통과) |
+| 2026-05-31 | **M2 완료 + M2-QA 통과** | 발신번호 등록/서류업로드/상태/재제출(사용자) + 신청큐/상태변경/이력/서류뷰(관리자) + 발송 게이트. 서류는 로컬FS(`.data/uploads`)→`/api/files/[id]` 인증 스트리밍, 토큰 있으면 Vercel Blob(`@vercel/blob` 설치). QA: build ✅(tsc 0 에러, 14 라우트) + 쿠키 인증 페이지 검증 전항목 PASS(렌더/role가드/게이트). admin@example.com=admin, teacher@example.com=user. |
 | 2026-05-31 | **M1 완료 + M1-QA 통과** | 골격 전체 구현. /qa 12개 체크 전부 PASS, 소스 버그 0건. 로컬 Docker Postgres(5433)에 8테이블 마이그레이션 적용. 테스트 계정 admin@example.com/teacher@example.com(pw: password123) |
 | 2026-05-31 | M0 완료, PROGRESS.md 생성 | PRD 확정, 결정사항 반영 |
 

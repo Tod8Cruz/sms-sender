@@ -1,15 +1,10 @@
 import Link from "next/link";
 import { eq, desc } from "drizzle-orm";
-import {
-  PhoneCall,
-  Coins,
-  Send,
-  Users,
-  ArrowRight,
-} from "lucide-react";
+import { PhoneCall, Coins, Send, Users, ArrowRight } from "lucide-react";
 import { db } from "@/db";
-import { senderNumbers } from "@/db/schema";
+import { senderNumbers, messages } from "@/db/schema";
 import { requireUser, getCreditBalance } from "@/lib/dal";
+import { studentProvider } from "@/lib/students";
 import { PageHeader } from "@/components/page-header";
 import {
   Card,
@@ -20,14 +15,11 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-
-const SENDER_STATUS_LABEL: Record<string, string> = {
-  unregistered: "미등록",
-  submitted: "신청중",
-  solapi_pending: "Solapi 심사중",
-  approved: "승인완료",
-  rejected: "반려",
-};
+import {
+  SENDER_STATUS_LABEL,
+  SENDER_STATUS_BADGE,
+  type SenderStatus,
+} from "@/lib/sender";
 
 export default async function DashboardPage() {
   const user = await requireUser();
@@ -40,8 +32,42 @@ export default async function DashboardPage() {
     .orderBy(desc(senderNumbers.createdAt))
     .limit(1);
 
-  const senderStatus = latestSender?.status ?? "unregistered";
+  const senderStatus = (latestSender?.status ?? "unregistered") as SenderStatus;
   const isApproved = senderStatus === "approved";
+
+  // 최근 7일 발송 요약
+  const recent = await db
+    .select({
+      recipientCount: messages.recipientCount,
+      successCount: messages.successCount,
+      createdAt: messages.createdAt,
+    })
+    .from(messages)
+    .where(eq(messages.userId, user.id))
+    .orderBy(desc(messages.createdAt))
+    .limit(200);
+
+  const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const recent7 = recent.filter((m) => new Date(m.createdAt).getTime() >= weekAgo);
+  const sentCount = recent7.length;
+  const totalRcpt = recent7.reduce((a, m) => a + m.recipientCount, 0);
+  const totalSuccess = recent7.reduce((a, m) => a + m.successCount, 0);
+  const successRate =
+    totalRcpt > 0 ? Math.round((totalSuccess / totalRcpt) * 100) : null;
+
+  // 학생/반 수 (외부 API)
+  let studentCount: number | null = null;
+  let classCount: number | null = null;
+  try {
+    const [classes, students] = await Promise.all([
+      studentProvider.listClasses(),
+      studentProvider.listStudents(),
+    ]);
+    classCount = classes.length;
+    studentCount = students.length;
+  } catch {
+    // 외부 API 미가동 시 무시
+  }
 
   return (
     <div>
@@ -63,7 +89,7 @@ export default async function DashboardPage() {
           </CardHeader>
           <CardContent>
             <div className="flex items-center gap-2">
-              <Badge variant={isApproved ? "success" : "warning"}>
+              <Badge variant={SENDER_STATUS_BADGE[senderStatus]}>
                 {SENDER_STATUS_LABEL[senderStatus]}
               </Badge>
             </div>
@@ -89,9 +115,7 @@ export default async function DashboardPage() {
             </div>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">
-              {balance.toLocaleString()}
-            </div>
+            <div className="text-2xl font-bold">{balance.toLocaleString()}</div>
             <Link
               href="/billing"
               className="mt-3 inline-flex items-center gap-1 text-xs text-[var(--primary)] hover:underline"
@@ -101,7 +125,7 @@ export default async function DashboardPage() {
           </CardContent>
         </Card>
 
-        {/* 최근 발송 (더미) */}
+        {/* 최근 발송 */}
         <Card>
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
@@ -112,14 +136,14 @@ export default async function DashboardPage() {
             </div>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">0건</div>
+            <div className="text-2xl font-bold">{sentCount}건</div>
             <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-              성공률 — (M3에서 연동)
+              {successRate != null ? `성공률 ${successRate}%` : "발송 기록 없음"}
             </p>
           </CardContent>
         </Card>
 
-        {/* 학생/반 수 (더미) */}
+        {/* 학생/반 수 */}
         <Card>
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
@@ -130,10 +154,16 @@ export default async function DashboardPage() {
             </div>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">— / —</div>
-            <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-              외부 API 연동 (M3)
-            </p>
+            <div className="text-2xl font-bold">
+              {studentCount != null ? studentCount : "—"} /{" "}
+              {classCount != null ? classCount : "—"}
+            </div>
+            <Link
+              href="/students"
+              className="mt-1 inline-flex items-center gap-1 text-xs text-[var(--primary)] hover:underline"
+            >
+              학생 관리 <ArrowRight className="size-3" />
+            </Link>
           </CardContent>
         </Card>
       </div>

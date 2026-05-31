@@ -34,14 +34,16 @@ export function UserMenu({
           </div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <form action={logout}>
-          <button type="submit" className="w-full">
-            <DropdownMenuItem className="text-[var(--destructive)]">
-              <LogOut className="size-4" />
-              로그아웃
-            </DropdownMenuItem>
-          </button>
-        </form>
+        <DropdownMenuItem
+          className="text-[var(--destructive)]"
+          onSelect={(e) => {
+            e.preventDefault();
+            void logout();
+          }}
+        >
+          <LogOut className="size-4" />
+          로그아웃
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -22,7 +22,17 @@ cp .env.example .env
 #   openssl rand -base64 32
 ```
 
-`DATABASE_URL` 기본값은 아래 Docker Postgres(포트 5433)에 맞춰져 있습니다.
+DB 연결은 환경별로 분리되어 있습니다 (선택 로직: [`src/db/url.ts`](src/db/url.ts)):
+
+| 변수 | 용도 |
+| --- | --- |
+| `DATABASE_URL_LOCAL` | 로컬/테스트 (Docker Postgres:5433) — 기본값 |
+| `DATABASE_URL_PROD`  | 프로덕션 (Neon pooled connection string) |
+| `DATABASE_URL`       | (선택) 지정 시 위 둘을 무시하고 강제 사용 — Vercel은 이 변수 하나만 Neon으로 설정해도 됨 |
+
+- 개발/테스트는 `DATABASE_URL_LOCAL`을 자동 사용 (별도 설정 불필요).
+- 프로덕션 DB(Neon)로 마이그레이션: `npm run db:migrate:prod` (`DATABASE_URL_PROD` 필요). `db:push:prod`, `db:studio:prod`도 동일.
+- Vercel 배포 시에는 대시보드 환경변수에 `DATABASE_URL`(또는 `DATABASE_URL_PROD`)을 Neon URL로 설정.
 
 ### 2. 로컬 DB 기동 (Docker)
 

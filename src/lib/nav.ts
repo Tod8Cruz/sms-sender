@@ -2,7 +2,6 @@ import type { LucideIcon } from "lucide-react";
 import {
   LayoutDashboard,
   Users,
-  GraduationCap,
   Send,
   History,
   PhoneCall,
@@ -21,7 +20,6 @@ export interface NavItem {
 export const navItems: NavItem[] = [
   { label: "대시보드", href: "/dashboard", icon: LayoutDashboard },
   { label: "학생 관리", href: "/students", icon: Users },
-  { label: "반/출결/상담", href: "/classes", icon: GraduationCap },
   { label: "메세지 보내기", href: "/send", icon: Send },
   { label: "발송 내역", href: "/history", icon: History },
   { label: "발신번호 관리", href: "/sender-numbers", icon: PhoneCall },
