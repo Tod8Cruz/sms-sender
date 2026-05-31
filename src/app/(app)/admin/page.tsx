@@ -25,6 +25,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { SenderStatusControls } from "./sender-controls";
 import { CreditControls } from "./credit-controls";
+import { RoleControls } from "./role-controls";
 
 function formatPhone(num: string): string {
   if (num.length === 11) return num.replace(/(\d{3})(\d{4})(\d{4})/, "$1-$2-$3");
@@ -43,7 +44,7 @@ const PENDING_STATUSES: SenderStatus[] = ["submitted", "solapi_pending"];
 
 export default async function AdminPage() {
   // role 가드: 관리자만 접근 가능.
-  await requireAdmin();
+  const admin = await requireAdmin();
 
   const senders = await db
     .select({
@@ -250,7 +251,14 @@ export default async function AdminPage() {
                     {u.email} · 잔액 {(u.balance ?? 0).toLocaleString()}
                   </div>
                 </div>
-                <CreditControls userId={u.id} />
+                <div className="flex flex-wrap items-center gap-3">
+                  <RoleControls
+                    userId={u.id}
+                    role={u.role}
+                    isSelf={u.id === admin.id}
+                  />
+                  <CreditControls userId={u.id} />
+                </div>
               </div>
             ))}
           </CardContent>

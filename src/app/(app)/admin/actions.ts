@@ -70,6 +70,43 @@ export async function updateSenderStatusAction(
   return { success: `상태를 '${toStatus}'(으)로 변경했습니다.` };
 }
 
+/** 관리자: 다른 사용자의 권한(role) 변경. */
+export async function updateUserRoleAction(
+  _prev: FormState,
+  formData: FormData
+): Promise<FormState> {
+  const admin = await requireAdmin();
+
+  const userId = Number(formData.get("userId"));
+  const role = String(formData.get("role") ?? "");
+
+  if (!Number.isInteger(userId)) return { error: "잘못된 사용자입니다." };
+  if (role !== "admin" && role !== "user") {
+    return { error: "잘못된 권한값입니다." };
+  }
+  if (userId === admin.id) {
+    return { error: "본인의 권한은 변경할 수 없습니다." };
+  }
+
+  const [target] = await db
+    .select({ id: users.id, role: users.role })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!target) return { error: "사용자를 찾을 수 없습니다." };
+  if (target.role === role) return { error: "이미 해당 권한입니다." };
+
+  await db.update(users).set({ role }).where(eq(users.id, userId));
+
+  revalidatePath("/admin");
+  return {
+    success:
+      role === "admin"
+        ? "관리자로 변경했습니다."
+        : "일반 사용자로 변경했습니다.",
+  };
+}
+
 /** 관리자: 사용자 크레딧 수동 조정(지급/차감). PRD §4.7 / M4-6(선택) */
 export async function adjustUserCreditsAction(
   _prev: FormState,
